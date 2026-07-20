@@ -44,7 +44,17 @@ logger = logging.getLogger("regime_pipeline")
 OUT = Path("outputs")
 
 
+def _configure_console() -> None:
+    """Keep Unicode status output from crashing on legacy Windows consoles."""
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError):
+            pass
+
+
 def main(args: argparse.Namespace) -> None:
+    _configure_console()
     sys.path.insert(0, "src")
     from regime.data     import build_feature_panel, get_ff_factor_returns
     from regime.hmm      import GaussianHMM

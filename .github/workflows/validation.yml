@@ -1,0 +1,39 @@
+name: Numerical and chronology checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      MPLBACKEND: Agg
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-lock.txt
+      - name: Install the hash-locked reference environment
+        run: python -m pip install --require-hashes -r requirements-lock.txt
+      - name: Independent numerical, timing and data-failure tests
+        run: python -m pytest tests -q
+      - name: Three-state offline pipeline
+        run: python -X utf8 run_regime.py --offline --start 2000-01-01 --end 2007-12-01 --output outputs/three-state
+      - name: Two-state offline pipeline
+        run: python -X utf8 run_regime.py --offline --states 2 --start 2000-01-01 --end 2007-12-01 --output outputs/two-state
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-diagnostics-${{ matrix.os }}
+          path: outputs/
+          retention-days: 14

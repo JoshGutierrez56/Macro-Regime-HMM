@@ -6,3 +6,9 @@ data/cache/
 outputs/figures/
 outputs/tables/
 .DS_Store
+
+.pytest_cache/
+outputs/manifest.json
+build/
+dist/
+outputs/

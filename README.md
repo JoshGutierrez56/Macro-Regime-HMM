@@ -1,183 +1,68 @@
 # Macro Regime HMM
-### Gaussian HMM from Scratch · Baum-Welch EM · Viterbi · Regime-Conditional Factor Returns
 
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
-[![No API Key](https://img.shields.io/badge/FRED-No%20API%20Key-green)](https://fred.stlouisfed.org)
+[![Numerical and chronology checks](https://github.com/JoshGutierrez56/Macro-Regime-HMM/actions/workflows/validation.yml/badge.svg)](https://github.com/JoshGutierrez56/Macro-Regime-HMM/actions/workflows/validation.yml)
 
----
+**An inspectable Gaussian hidden Markov model: separate retrospective explanation from decisions that could have been made sequentially.**
 
-## What This Is
+The project implements Baum-Welch estimation, forward filtering, forward-backward smoothing and Viterbi decoding in NumPy/SciPy. Six monthly features describe yield-curve slope, credit spread, VIX, unemployment change, equity returns and trailing realized volatility. An illustrative factor-exposure policy tests the mechanics of applying a state one calendar month later.
 
-A Hidden Markov Model trained on macro data to identify economic regimes
-(Expansion / Slowdown / Crisis) and condition factor allocations on predicted regime.
+**Start here:** [model](src/regime/hmm.py) | [chronological filtering](src/regime/features.py) | [lagged proxy](src/regime/backtest.py) | [independent checks](tests/test_numerics_and_timing.py) | [repair record](docs/METHODOLOGY.md)
 
-Built entirely from scratch — no `hmmlearn`, no `statsmodels`, no `pomegranate`.
-The Baum-Welch EM algorithm and Viterbi decoder are implemented from first
-principles, making every mathematical step transparent and verifiable.
+## The distinction that matters
 
-This directly targets PanAgora's multi-asset research stack. Edward Qian's
-risk parity framework allocates by risk contribution across asset classes;
-Macro Quantitative Strategies teams condition their allocations
-on macro regimes exactly as demonstrated here.
+| Output | What it knows | Appropriate interpretation |
+|---|---|---|
+| Full-sample Viterbi states and smoothed probabilities | The entire input sequence, including later observations | Retrospective diagnostics only |
+| Walk-forward filtered state at month t | Parameters and scaling fitted before t; observations through t | Month-end classification, not a forecast of month t's return |
+| Lagged factor-exposure proxy | The prior calendar month's filtered state | A simplified allocation experiment, not an executable asset portfolio |
 
----
+States are ordered by their fitted **yield-curve mean**: high, middle and low slope (two-state runs omit the middle). These names are not evidence that a state identifies expansions or recessions. Ex-post recession-label agreement is reported separately; synthetic labels are never described as actual NBER observations.
 
-## Algorithm
+## Run the reproducible demonstration
 
-### Gaussian HMM
-
-K hidden states (regimes), D-dimensional Gaussian emissions:
-
-```
-Observation model: p(x_t | s_t = k) = N(x_t ; μ_k, Σ_k)
-Transition model:  P(s_t = j | s_{t-1} = k) = A_kj
-```
-
-### Baum-Welch EM (training)
-
-```
-E-step: Forward-backward algorithm → γ_t(k) and ξ_t(k,j)
-    α_t(k) = P(x_{1:t}, s_t=k)     forward variable
-    β_t(k) = P(x_{t+1:T} | s_t=k)  backward variable
-    γ_t(k) = P(s_t=k | X, θ)
-
-M-step: Update π, A, μ, Σ using γ and ξ
-
-Repeat until ΔLL < 1e-4  (guaranteed non-decreasing)
-```
-
-### Viterbi decoding (inference)
-
-```
-δ_t(k) = max_{s_{1:t-1}} P(s_{1:t-1}, s_t=k, x_{1:t})
-Backtrack from T to find argmax state sequence
-```
-
-All computation in log space to prevent underflow on long sequences.
-
----
-
-## Data (Zero API Keys)
-
-FRED series via direct CSV URL — no registration required:
-
-| Feature | FRED Series | Economic Signal |
-|---------|-------------|-----------------|
-| Yield curve | T10Y2Y | 10Y−2Y spread — recession predictor |
-| HY spread | BAMLH0A0HYM2 | Credit stress |
-| VIX | VIXCLS | Market-implied volatility |
-| Unemployment change | UNRATE (diff) | Labour market momentum |
-| Equity return | SPY (yfinance) | Growth proxy |
-| Realized vol | SPY rolling std | Forward-looking stress |
-
-NBER recession dates (USREC) used for evaluation only — never fed to the HMM during training.
-
----
-
-## Results (Offline / Synthetic, 300 months)
-
-**Regime parameters (emission means, standardised):**
-
-| Feature | Expansion | Slowdown | Crisis |
-|---------|-----------|----------|--------|
-| Yield curve | +0.49 | −1.09 | −1.39 |
-| HY spread | −0.39 | +0.85 | +1.12 |
-| VIX | −0.46 | +1.14 | +1.18 |
-
-Regimes align with economic intuition: Expansion = steep curve + tight spreads + low VIX. Crisis = inverted curve + wide spreads + high VIX.
-
-**Regime persistence** (diagonal of transition matrix A):
-- Expansion: 91.6% — regimes are sticky, confirming macro persistence
-
-**Regime-conditional factor returns (annualised):**
-
-| Factor | Expansion | Slowdown | Crisis |
-|--------|-----------|----------|--------|
-| MOM | highest | moderate | lowest — **momentum crashes in crisis** |
-| RMW | moderate | negative | highest — quality is the crisis hedge |
-| Mkt-RF | positive | moderate | lowest |
-
-This is the core insight: momentum is a growth regime factor. Allocating to it in Crisis is the mistake systematic managers make without regime conditioning.
-
-**NBER recession detection (walk-forward, out-of-sample):**
-- Accuracy: 96.1% | Recall: 76.9% | F1: 0.69
-
-**Backtest (regime-tilted vs equal-weight factors, 10bps TC):**
-- Strategy Sharpe: 0.21 | Benchmark Sharpe: 0.08 | IR: 0.33
-
----
-
-## Repository Structure
-
-```
-macro-regime-hmm/
-├── run_regime.py              ← CLI entry point
-├── src/regime/
-│   ├── data.py                ← FRED free CSV + yfinance download
-│   ├── hmm.py                 ← Gaussian HMM from scratch (Baum-Welch + Viterbi)
-│   ├── features.py            ← Feature engineering, walk-forward, regime statistics
-│   ├── backtest.py            ← Regime-conditional factor portfolio backtest
-│   └── charts.py              ← 7 publication-quality figures
-└── tests/
-    └── test_hmm.py            ← 14 tests (no internet required)
-```
-
----
-
-## Setup & Usage
+Use **Python 3.11**, create/activate a virtual environment, and run from the repository root:
 
 ```bash
-pip install -r requirements.txt
-
-# Full pipeline — downloads FRED + yfinance data
-python run_regime.py
-
-# Offline demo — no internet, synthetic data
-python run_regime.py --offline
-
-# 2-state (expansion/recession) model
-python run_regime.py --states 2 --offline
-
-# Custom date range
-python run_regime.py --start 2005-01-01 --end 2024-01-01
+git clone https://github.com/JoshGutierrez56/Macro-Regime-HMM.git
+cd Macro-Regime-HMM
+python -m pip install --require-hashes -r requirements-lock.txt
+python -m pytest tests -q
+python -X utf8 run_regime.py --offline --start 2000-01-01 --end 2007-12-01
 ```
 
-**Tests (14, no internet required):**
-```bash
-python tests/test_hmm.py    # 14 passed | 0 failed
-```
+This mode is **entirely synthetic**: 96 feature months, 60 initial training months, 36 filtered states and 35 next-month proxy returns. The feature generator and factor generator use separate seeded processes; no regime-dependent factor premium is implied. Both two- and three-state workflows are exercised in Linux and Windows CI. Use `--states 2` to compare model complexity, not to select whichever result looks best.
 
----
+The run writes seven labeled figures, CSVs and an `outputs/manifest.json` with inputs' checksums, dependency versions, code revision, refit dates/convergence, source mode, metrics and artifact hashes. The Actions run retains its synthetic outputs for inspection. Generated outputs and data caches are not committed.
 
-## Outputs
+[`requirements-lock.txt`](requirements-lock.txt) records exact versions and hashes; [`requirements.txt`](requirements.txt) records broader ranges. To update deliberately: `uv pip compile requirements.txt --python-version 3.11 --universal --generate-hashes --output-file requirements-lock.txt`, then rerun the tests and both CLI modes.
 
-```
-outputs/
-├── figures/
-│   ├── fig1_regime_overlay.png        ← macro features shaded by regime
-│   ├── fig2_transition_matrix.png     ← A matrix heatmap (regime persistence)
-│   ├── fig3_factor_returns_by_regime.png  ← THE key chart: MOM/RMW by regime
-│   ├── fig4_feature_boxplots.png      ← feature distributions by regime
-│   ├── fig5_regime_probs.png          ← P(state | data) stacked area
-│   ├── fig6_backtest.png              ← strategy vs equal-weight equity curve
-│   └── fig7_nber_vs_hmm.png           ← recession detection accuracy
-└── tables/
-    ├── factor_returns_by_regime.csv
-    ├── transition_matrix.csv
-    ├── regime_sequence.csv
-    └── backtest_metrics.csv
-```
+## Current-vintage historical mode
 
----
+Omit `--offline` to request FRED, Yahoo adjusted SPY prices and the Kenneth French five-factor **plus separate momentum** files. Public endpoints require no API keys here; availability is not guaranteed. Download/schema/coverage errors stop the run; there is **no synthetic fallback**. Checksummed local snapshots retain source and retrieval time. `--refresh` replaces them; offline mode never reads them.
 
-## References
+This is not a point-in-time dataset. Unemployment changes are delayed one observation month, but revised values, publication timing of other series, adjusted-price revisions and ex-post recession dates remain limitations. The online path has parser/failure fixtures, not a claim of validated market performance. Review source terms before redistribution.
 
-| Reference | Applied In |
-|-----------|-----------|
-| Rabiner (1989) — *A Tutorial on HMMs* | Baum-Welch, Viterbi |
-| Hamilton (1989) — *A New Approach to Nonstationary Time Series* | Regime-switching in finance |
-| Bishop (2006) — *PRML* Ch. 13 | Forward-backward, EM |
-| Barroso & Santa-Clara (2015) — *Momentum Has Its Moments* | Momentum crash in crisis |
-| Daniel & Moskowitz (2016) — *Momentum Crashes* | Regime-conditional momentum |
-| Qian (2004) — *Risk Parity Portfolios* (PanAgora) | Multi-asset regime context |
+## What the checks establish
+
+- Forward likelihood, backward state occupancy, pairwise transitions and Viterbi paths match exhaustive enumeration of all 16 paths in a two-state/four-observation fixture.
+- Filtering matches independent prefix enumeration; future feature perturbations do not alter earlier walk-forward outputs.
+- Training/scaling end strictly before each classified month. Missing calendar months fail explicitly; short samples never fall back to full-sample fitting.
+- A hand-calculated three-month fixture checks the one-month lag, entry costs, purchases **and** sales, two-state mapping and identical benchmark dates.
+- Arithmetic mean/volatility Sharpe and drawdown from initial index 1 are checked directly.
+- Failed downloads, corrupted snapshots, missing returns and model failures do not become plausible-looking synthetic or default-state results.
+
+These are mechanics and reproducibility checks. They do not establish predictive usefulness, alpha, production reliability or independent human review.
+
+## Allocation and estimation boundaries
+
+The fixed policy combines factor excess/long-short returns; it is **not** a fully funded portfolio of tradable assets. Its compounded index/CAGR is a descriptive excess-return proxy. RF is not added or subtracted again. Costs are basis points per unit of absolute target-exposure change, including entry, charged symmetrically to strategy and benchmark; they exclude factor constituent turnover, drifted holdings, borrow, financing, spread calibration and taxes. There is no terminal liquidation charge.
+
+Gaussian emissions, a fixed number of states and one initialization per fit are modeling choices. Covariance eigenvalues have a floor; a decreasing update is rejected and never labeled convergence. Nonconvergence is visible in the manifest. Economic labels and manually specified policy weights require separate validation.
+
+## Provenance and references
+
+The source is directly browsable under `src/` and `tests/`. [`macro_regime_hmm.zip`](macro_regime_hmm.zip) is an unchanged **legacy snapshot** that predates the repairs; do not extract it over this implementation. [Archive checksum](docs/ARCHIVE_PROVENANCE.json).
+
+No standalone license file was present in the original repository; this update does not create a new license grant.
+
+Conceptual references: Rabiner (1989), *A Tutorial on Hidden Markov Models*; Hamilton (1989), *A New Approach to the Economic Analysis of Nonstationary Time Series*; Bishop (2006), *Pattern Recognition and Machine Learning*, chapter 13. No affiliation with or replication of a named investment firm's proprietary process is claimed.
